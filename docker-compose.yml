@@ -1,0 +1,88 @@
+# Docker Compose для мониторинга: Prometheus + Grafana + GlitchTip
+# Запуск: docker-compose up -d
+
+version: '3.8'
+
+services:
+  # Prometheus — собирает метрики с приложения
+  prometheus:
+    image: prom/prometheus:latest
+    container_name: prometheus
+    ports:
+      - "9090:9090"  # UI доступен на http://localhost:9090
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+
+  # Grafana — визуализация метрик
+  grafana:
+    image: grafana/grafana:latest
+    container_name: grafana
+    ports:
+      - "3000:3000"  # UI доступен на http://localhost:3000
+    environment:
+      - GF_SECURITY_ADMIN_PASSWORD=admin  # Логин: admin, пароль: admin
+    volumes:
+      - grafana-data:/var/lib/grafana
+      - ./grafana/provisioning/datasources:/etc/grafana/provisioning/datasources
+      - ./grafana/provisioning/dashboards:/etc/grafana/provisioning/dashboards
+      - ./grafana/dashboards:/var/lib/grafana/dashboards
+    depends_on:
+      - prometheus
+
+  # ===== GlitchTip: локальный сервис сбора ошибок (Sentry-совместимый) =====
+
+  # PostgreSQL для GlitchTip
+  glitchtip-postgres:
+    image: postgres:15-alpine
+    container_name: glitchtip-postgres
+    environment:
+      POSTGRES_DB: glitchtip
+      POSTGRES_USER: glitchtip
+      POSTGRES_PASSWORD: glitchtip
+    volumes:
+      - glitchtip-postgres-data:/var/lib/postgresql/data
+
+  # Redis для GlitchTip
+  glitchtip-redis:
+    image: redis:7-alpine
+    container_name: glitchtip-redis
+
+  # GlitchTip Web — UI для просмотра ошибок
+  glitchtip:
+    image: glitchtip/glitchtip:latest
+    container_name: glitchtip
+    ports:
+      - "8000:8000"  # UI доступен на http://localhost:8000
+    environment:
+      DATABASE_URL: postgres://glitchtip:glitchtip@glitchtip-postgres:5432/glitchtip
+      REDIS_URL: redis://glitchtip-redis:6379/0
+      SECRET_KEY: change-me-in-production-abc123xyz
+      PORT: 8000
+      EMAIL_URL: consolemail://
+      GLITCHTIP_DOMAIN: http://localhost:8000
+      DEFAULT_FROM_EMAIL: noreply@localhost
+      CELERY_WORKER_AUTOSCALE: "1,3"
+    depends_on:
+      - glitchtip-postgres
+      - glitchtip-redis
+
+  # GlitchTip Worker — обработка ошибок в фоне
+  glitchtip-worker:
+    image: glitchtip/glitchtip:latest
+    container_name: glitchtip-worker
+    command: ./bin/run-celery-with-beat.sh
+    environment:
+      DATABASE_URL: postgres://glitchtip:glitchtip@glitchtip-postgres:5432/glitchtip
+      REDIS_URL: redis://glitchtip-redis:6379/0
+      SECRET_KEY: change-me-in-production-abc123xyz
+      EMAIL_URL: consolemail://
+      GLITCHTIP_DOMAIN: http://localhost:8000
+    depends_on:
+      - glitchtip-postgres
+      - glitchtip-redis
+
+volumes:
+  grafana-data:
+  glitchtip-postgres-data:
