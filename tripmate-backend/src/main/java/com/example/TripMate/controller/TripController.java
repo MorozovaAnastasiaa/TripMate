@@ -2,6 +2,7 @@ package com.example.TripMate.controller;
 
 import com.example.TripMate.model.Trip;
 import com.example.TripMate.service.TripService;
+import io.sentry.Sentry;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -64,5 +65,22 @@ public class TripController {
             return ResponseEntity.noContent().build();  // 204 No Content
         }
         return ResponseEntity.notFound().build();  // 404 Not Found
+    }
+
+    /**
+     * Тестовый endpoint для проверки GlitchTip
+     */
+    @GetMapping("/error")
+    public String testError() {
+        Sentry.init(options -> {
+            options.setDsn("http://68a4b9f6c66c455982d16066dc370075@localhost:8000/1");
+        });
+
+        try {
+            throw new RuntimeException("Test error for GlitchTip!");
+        } catch (Exception e) {
+            Sentry.captureException(e);
+            return "Error sent to GlitchTip: " + e.getMessage();
+        }
     }
 }
